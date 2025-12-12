@@ -1,12 +1,14 @@
 import requests
 import json
 import torch
-from typing import Dict, Any
+from typing import Dict, Any, Tuple
+from .image_utils import tensor_to_base64, validate_base64_image
 
 
 class OllamaGenerateNode:
     """
     ComfyUI节点：调用本地Ollama服务生成文本
+    支持纯文本和图像输入（多模态模型）
     """
 
     def __init__(self):
@@ -61,7 +63,7 @@ class OllamaGenerateNode:
     RETURN_TYPES = ("STRING",)
     RETURN_NAMES = ("generated_text",)
     FUNCTION = "generate_text"
-    CATEGORY = "Ollama/AI"
+    CATEGORY = "🦙 Ollama/Basic"
 
     def generate_text(self, prompt, model, custom_model, temperature, max_tokens, seed,
                       system_prompt="", images=None) -> tuple:
@@ -70,10 +72,10 @@ class OllamaGenerateNode:
         """
         # 确保Ollama服务正在运行
         try:
-            # 检查Ollama服务状态
             response = requests.get(f"{self.ollama_base_url}/api/tags", timeout=5)
             if response.status_code != 200:
-                return (f"错误：无法连接Ollama服务。请确保Ollama正在运行 (ollama serve)。",)
+                return (
+                    f"错误：无法连接Ollama服务 (状态码: {response.status_code})。请确保Ollama正在运行 (ollama serve)。",)
         except requests.exceptions.ConnectionError:
             return (f"错误：无法连接Ollama服务。请确保Ollama正在运行 (ollama serve)。",)
         except Exception as e:
@@ -97,9 +99,21 @@ class OllamaGenerateNode:
 
         # 如果提供了图片（用于多模态模型）
         if images is not None:
-            # ComfyUI图片格式是torch.Tensor，需要转换为base64
-            # 这里简化处理，实际使用时需要实现完整的转换逻辑
-            request_body["images"] = ["<image_data>"]  # 实际应转换为base64
+            try:
+                # 转换为base64编码
+                base64_image = tensor_to_base64(images)
+
+                # 验证转换是否成功
+                if not validate_base64_image(base64_image):
+                    return ("错误：图像转换为base64失败或图像数据无效",)
+
+                request_body["images"] = [base64_image]  # Ollama要求数组格式
+
+                # 调试信息
+                print(f"[Ollama] 成功转换图像为base64，长度: {len(base64_image)} 字符")
+
+            except Exception as e:
+                return (f"图像处理错误: {str(e)}",)
 
         try:
             # 调用Ollama generate API
@@ -147,7 +161,7 @@ class OllamaListModelsNode:
     RETURN_TYPES = ("STRING",)
     RETURN_NAMES = ("models_list",)
     FUNCTION = "list_models"
-    CATEGORY = "Ollama/Utils"
+    CATEGORY = "🦙 Ollama/Utils"
 
     def list_models(self) -> tuple:
         """
@@ -181,6 +195,6 @@ NODE_CLASS_MAPPINGS = {
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "OllamaGenerate": "🦙 Ollama Text Generate",
-    "OllamaListModels": "🦙 List Ollama Models",
+    "OllamaGenerate": "🦙 Ollama 文本生成",
+    "OllamaListModels": "🦙 列出Ollama模型",
 }

@@ -2,7 +2,7 @@ import requests
 import json
 import threading
 import time
-from typing import Generator, Dict, Any
+from typing import Dict, Any
 from dataclasses import dataclass
 
 
@@ -17,7 +17,7 @@ class StreamState:
 class OllamaStreamNode:
     """
     流式输出的Ollama节点
-    支持实时显示生成的文本
+    支持实时显示生成的文本（在ComfyUI界面中）
     """
 
     def __init__(self):
@@ -67,7 +67,7 @@ class OllamaStreamNode:
     RETURN_TYPES = ("STRING", "STRING", "BOOLEAN")
     RETURN_NAMES = ("final_text", "stream_preview", "is_generating")
     FUNCTION = "generate_stream"
-    CATEGORY = "Ollama/Stream"
+    CATEGORY = "🦙 Ollama/Stream"
     OUTPUT_NODE = True  # 标记为输出节点，支持前端更新
 
     def generate_stream(self, prompt, model, custom_model, enable_streaming,
@@ -108,7 +108,7 @@ class OllamaStreamNode:
 
             while not self.stream_states[stream_id].done:
                 if time.time() - start_time > timeout:
-                    self.stream_states[stream_id].error = "超时"
+                    self.stream_states[stream_id].error = "请求超时（5分钟）"
                     break
                 time.sleep(0.1)
 
@@ -152,11 +152,13 @@ class OllamaStreamNode:
             )
 
             if response.status_code != 200:
-                self.stream_states[stream_id].error = f"HTTP {response.status_code}"
+                self.stream_states[stream_id].error = f"HTTP {response.status_code}: {response.text}"
                 return
 
             # 逐块读取流式响应
             full_text = ""
+            chunk_count = 0
+
             for line in response.iter_lines():
                 if line:
                     try:
@@ -164,6 +166,7 @@ class OllamaStreamNode:
                         if "response" in data:
                             chunk = data["response"]
                             full_text += chunk
+                            chunk_count += 1
 
                             # 更新状态
                             self.stream_states[stream_id].text = full_text
@@ -171,6 +174,7 @@ class OllamaStreamNode:
                             # 如果生成完成
                             if data.get("done", False):
                                 self.stream_states[stream_id].done = True
+                                print(f"[OllamaStream] 完成，共接收 {chunk_count} 个chunk")
                                 break
                     except json.JSONDecodeError:
                         continue
@@ -209,7 +213,7 @@ class OllamaStreamNode:
                 text = result.get("response", "")
                 return (text, text[:100] + "...", False)
             else:
-                error = f"错误 ({response.status_code})"
+                error = f"错误 ({response.status_code}): {response.text}"
                 return (error, error, False)
         except Exception as e:
             error = f"异常: {str(e)}"
@@ -218,32 +222,31 @@ class OllamaStreamNode:
 
 class OllamaStreamProgressNode:
     """
-    显示流式生成进度和预览
+    显示流式生成进度和预览（辅助节点）
     """
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "stream_status": ("STREAM_STATUS",),
+                "final_text": ("STRING",),
+                "stream_preview": ("STRING",),
+                "is_complete": ("BOOLEAN",),
             }
         }
 
-    RETURN_TYPES = ("STRING", "FLOAT", "BOOLEAN")
-    RETURN_NAMES = ("current_text", "progress", "is_complete")
+    RETURN_TYPES = ("STRING", "STRING", "BOOLEAN")
+    RETURN_NAMES = ("text", "preview", "complete")
     FUNCTION = "show_progress"
-    CATEGORY = "Ollama/Stream"
+    CATEGORY = "🦙 Ollama/Stream"
     OUTPUT_NODE = True
 
-    def show_progress(self, stream_status):
+    def show_progress(self, final_text, stream_preview, is_complete):
         """
         显示当前流状态
         """
-        if not stream_status or not isinstance(stream_status, dict):
-            return ("无状态", 0.0, True)
+        return (final_text, stream_preview, is_complete)
 
-        return (
-            stream_status.get("text", ""),
-            stream_status.get("progress", 0.0),
-            stream_status.get("complete", True)
-        )
+
+# 导出
+__all__ = ['OllamaStreamNode', 'OllamaStreamProgressNode']

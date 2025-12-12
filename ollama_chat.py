@@ -71,7 +71,7 @@ class OllamaChatNode:
     CATEGORY = "Ollama/Chat"
 
     def chat(self, prompt, model, custom_model, mode, max_history_length,
-             temperature, seed, system_prompt="", history=None, clear_history=False) -> tuple:
+             temperature, seed, system_prompt="", history=None, clear_history=False, images=None) -> tuple:
         """
         带历史记录的对话生成
         """
